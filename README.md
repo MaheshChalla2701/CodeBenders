@@ -1,22 +1,18 @@
 # CashPilot AI
 
-CashPilot AI is a local-first invoice, cash and receivables app for a one-to-five-person graphic design studio. It runs on your own machine with a local SQLite database.
+CashPilot AI is an invoice, cash, and receivables app for a small graphic design studio. It uses Next.js and Prisma with PostgreSQL. Prisma Postgres is the recommended managed database for a Vercel deployment.
 
-## Overview
+## Features
 
-CashPilot AI helps a small studio see what it has billed, what has been paid, who still owes money, and how much cash is likely to arrive over the next 30, 60 and 90 days. It keeps all data local. Optional AI help is available through Groq, but only with explicit consent (see below).
+- Invoices and payments, with copy-only reminder drafts: `/invoices`
+- Dashboard showing who owes money and since when: `/dashboard`
+- 30/60/90-day cash forecast and payment-delay simulator: `/forecast`
+- Action Center alerts: `/dashboard`
+- Optional AI assistant through Groq, enabled only with explicit consent
 
-## PS1 requirements
+## Local development
 
-| Requirement | Where to find it |
-| --- | --- |
-| Invoices and payments, with copy-only reminder drafts | `/invoices` |
-| Dashboard showing who owes money and since when | `/dashboard` |
-| 30/60/90-day cash forecast | `/forecast` |
-| What-if payment delay simulator | `/forecast` |
-| Action Center alerts | `/dashboard` |
-
-## Setup
+Requirements: Node.js 22.13 or later and a PostgreSQL database. A Neon development database works well.
 
 1. Install dependencies:
 
@@ -24,44 +20,51 @@ CashPilot AI helps a small studio see what it has billed, what has been paid, wh
    npm install
    ```
 
-2. Create a `.env` file in the project root:
+2. Copy `.env.example` to `.env` and set `DATABASE_URL` to the direct PostgreSQL connection string and `DATABASE_URL_POOLED` to the provider's pooled connection string. Add `GROQ_API_KEY` only if you want to enable the optional AI assistant.
 
-   ```env
-   DATABASE_URL="file:./dev.db"
-   # Optional: external AI assistant (Groq)
-   GROQ_API_KEY=
-   GROQ_MODEL=
-   ```
-
-3. Create the database schema:
+3. Apply the committed migrations:
 
    ```bash
-   npx prisma migrate dev
+   npm run db:deploy
    ```
 
-4. Load the demo data:
+   For schema changes during development, use `npm run db:migrate`.
 
-   ```bash
-   npm run seed:demo
-   ```
-
-   Warning: this **deletes all local data** in the database and replaces it with demo data. The `--confirm` flag is already part of the script.
-
-5. Start the app:
+4. Start the app:
 
    ```bash
    npm run dev
    ```
 
-   Then open http://localhost:3000.
+Open http://localhost:3000.
 
-6. Run the tests:
+## Move existing local SQLite data
 
-   ```bash
-   npm test
-   ```
+The previous local database at `prisma/dev.db` is not deleted by this update. Stop the local app and back up the SQLite file before migrating. Create an empty PostgreSQL database, set its direct and pooled connection strings as `DATABASE_URL` and `DATABASE_URL_POOLED`, apply the PostgreSQL migrations, then import:
 
-To reset the demo data at any time, run `npm run seed:demo` again.
+```bash
+npm run db:deploy
+npm run db:import-sqlite
+```
+
+The import reads `prisma/dev.db` and inserts all records in a single transaction. It refuses to run unless explicitly confirmed and stops if the PostgreSQL target already contains records. It does not delete or modify the SQLite source. Review the printed row counts after import.
+
+The old SQLite migration history is retained in `prisma/migrations-sqlite-legacy/` for reference. New migrations must be created from the PostgreSQL schema.
+
+`prisma/schema.sqlite.prisma` exists only for the isolated E2E harness, which uses a disposable SQLite database. Do not use it for Vercel deployments.
+
+## Deploy to Vercel
+
+1. Add this repository as a Vercel project.
+2. In Vercel Marketplace, connect a Prisma Postgres database to the project. The integration provides the direct `DATABASE_URL` and pooled `DATABASE_URL_POOLED` values for connected environments.
+3. Before the first deployment, run `npm run db:deploy` with the Production database connection strings configured locally. Prisma uses the direct connection for migrations and the pooled connection for app requests. This creates the tables. Do not run the demo seed against a database containing real data.
+4. Deploy the project. The build generates the Prisma client and runs `next build`.
+
+CashPilot currently has no sign-in and uses one shared business profile. Anyone who can reach the deployment URL can view and change that workspace. Use fake/demo data if the deployment is publicly reachable.
+
+## Demo data
+
+`npm run seed:demo` deletes and recreates records in the database selected by `DATABASE_URL`. Use only with a disposable database.
 
 ## AI disclosure
 
@@ -71,8 +74,6 @@ Groq is optional and external. With no API key, or without consent, nothing is s
 
 - No bank sync. Payments are entered manually.
 - No GST compliance.
-- PDFs show "Rs." instead of the rupee symbol, because the built-in PDF font lacks the rupee glyph.
+- PDFs show "Rs." instead of the rupee symbol because the built-in PDF font lacks the rupee glyph.
 - Bills are full-payment only; partial payments are not supported.
 - Reminders are copy-only and are never sent by the app.
-- Vitest is pinned to 3.2.x for Node 22.11.
-- Node 22.13 or later is recommended.

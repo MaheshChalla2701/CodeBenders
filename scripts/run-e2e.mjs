@@ -27,6 +27,7 @@ function run(command, args) {
 
 let exitCode = 0;
 try {
+  run(node, [path.join(root, "node_modules", "prisma", "build", "index.js"), "generate", "--schema", "prisma/schema.sqlite.prisma"]);
   run(node, ["scripts/prepare-e2e.mjs", "--confirm-reset=CashPilotE2E"]);
   run(node, ["prisma/seed.mjs", "--confirm-reset=CashPilotE2E"]);
   run(node, [path.join(root, "node_modules", "next", "dist", "bin", "next"), "build"]);

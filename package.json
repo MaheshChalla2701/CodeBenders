@@ -4,14 +4,17 @@
   "private": true,
   "scripts": {
     "dev": "next dev --hostname 127.0.0.1 --port 3000",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start --hostname 127.0.0.1 --port 3000",
     "lint": "eslint . --ext .ts,.tsx",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "node scripts/run-e2e.mjs",
     "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
+    "db:generate:sqlite": "prisma generate --schema prisma/schema.sqlite.prisma",
+    "db:import-sqlite": "node --experimental-sqlite scripts/import-sqlite-to-postgres.mjs --confirm",
 
     "seed:demo": "tsx prisma/seed.ts --confirm"
   },

@@ -59,14 +59,12 @@ The old SQLite migration history is retained in `prisma/migrations-sqlite-legacy
 
 1. Add this repository as a Vercel project.
 2. In Vercel Marketplace, connect a Prisma Postgres database to the project. The integration provides the direct `DATABASE_URL` and pooled `DATABASE_URL_POOLED` values for connected environments.
-3. Deploy the project. Vercel's Production build applies pending Prisma migrations using the direct database connection, then generates the client and runs `next build`. Preview builds do not run migrations.
-4. Do not run the demo seed against a database containing real data.
-
+3. Deploy the project. Vercel's Production build applies pending Prisma migrations using the direct database connection, then seeds the fictional demo workspace only if every application table is empty. Later deployments never replace existing records. Preview builds do not run migrations or seed data.
 CashPilot currently has no sign-in and uses one shared business profile. Anyone who can reach the deployment URL can view and change that workspace. Use fake/demo data if the deployment is publicly reachable.
 
 ## Demo data
 
-`npm run seed:demo` deletes and recreates records in the database selected by `DATABASE_URL`. Use only with a disposable database.
+The Vercel Production build seeds `prisma/seed.ts` fictional records once in a completely empty database. Locally, `npm run seed:demo` deletes and recreates records in the configured database; use it only with a disposable database.
 
 ## AI disclosure
 

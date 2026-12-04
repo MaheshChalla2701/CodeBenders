@@ -28,4 +28,14 @@ if (isProductionBuild) {
 }
 
 runNode(["node_modules/prisma/build/index.js", "generate"]);
+
+if (isProductionBuild) {
+  runNode([
+    "node_modules/tsx/dist/cli.mjs",
+    "prisma/seed.ts",
+    "--confirm",
+    "--if-empty",
+  ]);
+}
+
 runNode(["node_modules/next/dist/bin/next", "build"]);

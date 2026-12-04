@@ -26,7 +26,7 @@ for (const suffix of ["", "-journal", "-wal", "-shm"]) {
 
 const prisma = new PrismaClient();
 try {
-  const migrationsDir = path.join(prismaDir, "migrations");
+  const migrationsDir = path.join(prismaDir, "migrations-sqlite-legacy");
   const entries = (await readdir(migrationsDir, { withFileTypes: true }))
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)

@@ -1,5 +1,7 @@
 # CashPilot AI
 
+**Live app:** [https://code-benders.vercel.app](https://code-benders.vercel.app)
+
 CashPilot AI is an invoice, cash, and receivables app for a small graphic design studio. It uses Next.js and Prisma with PostgreSQL. Prisma Postgres is the recommended managed database for a Vercel deployment.
 
 ## Features

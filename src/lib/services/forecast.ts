@@ -33,36 +33,37 @@ export async function buildForecastInput(
   horizonDays: ForecastHorizon,
   shift?: { invoiceId: string; delayDays: number },
 ): Promise<ForecastInput> {
-  const profile = await prisma.businessProfile.findUnique({
-    where: { id: BUSINESS_PROFILE_ID },
-    select: { openingCashPaise: true, openingCashDate: true },
-  });
+  const today = todayKolkata();
+  const from = addDaysISO(today, -BILL_LOOKBACK_DAYS);
+  const to = addDaysISO(today, horizonDays);
+
+  const [profile, invoiceRows, bills] = await Promise.all([
+    prisma.businessProfile.findUnique({
+      where: { id: BUSINESS_PROFILE_ID },
+      select: { openingCashPaise: true, openingCashDate: true },
+    }),
+    prisma.invoice.findMany({
+      where: { lifecycle: { in: ["DRAFT", "ISSUED"] } },
+      select: {
+        id: true,
+        invoiceNumber: true,
+        lifecycle: true,
+        dueDate: true,
+        expectedCollectionDate: true,
+        customer: { select: { name: true } },
+        items: { select: { lineTotalPaise: true } },
+        payments: { select: { paymentDate: true, amountPaise: true } },
+      },
+    }),
+    prisma.bill.findMany({
+      where: { archivedOn: null, firstDueDate: { lte: to } },
+    }),
+  ]);
+
   if (!profile) {
     throw new ServiceError("NOT_FOUND", "Set up your business first");
   }
 
-  const today = todayKolkata();
-
-  const invoiceRows = await prisma.invoice.findMany({
-    where: { lifecycle: { in: ["DRAFT", "ISSUED"] } },
-    select: {
-      id: true,
-      invoiceNumber: true,
-      lifecycle: true,
-      dueDate: true,
-      expectedCollectionDate: true,
-      customer: { select: { name: true } },
-      items: { select: { lineTotalPaise: true } },
-      payments: { select: { paymentDate: true, amountPaise: true } },
-    },
-  });
-
-  const from = addDaysISO(today, -BILL_LOOKBACK_DAYS);
-  const to = addDaysISO(today, horizonDays);
-
-  const bills = await prisma.bill.findMany({
-    where: { archivedOn: null, firstDueDate: { lte: to } },
-  });
   const persistedRows =
     bills.length === 0
       ? []

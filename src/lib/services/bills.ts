@@ -173,19 +173,19 @@ export async function listBillOccurrences(
     return [];
   }
 
-  const bills = await prisma.bill.findMany({
-    where: { firstDueDate: { lte: to } },
-  });
-  if (bills.length === 0) {
-    return [];
-  }
+  const [bills, persistedRows] = await Promise.all([
+    prisma.bill.findMany({
+      where: { firstDueDate: { lte: to } },
+    }),
+    prisma.billOccurrence.findMany({
+      where: {
+        dueDate: { gte: from, lte: to },
+        bill: { firstDueDate: { lte: to } },
+      },
+    }),
+  ]);
+  if (bills.length === 0) return [];
 
-  const persistedRows = await prisma.billOccurrence.findMany({
-    where: {
-      billId: { in: bills.map((bill) => bill.id) },
-      dueDate: { gte: from, lte: to },
-    },
-  });
   const persisted = indexPersisted(persistedRows);
 
   const rows = bills.flatMap((bill) => buildRows(bill, persisted, from, to, today));

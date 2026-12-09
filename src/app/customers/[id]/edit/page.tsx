@@ -5,6 +5,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { CustomerForm } from "@/components/customers/customer-form";
 import { getCustomerDetail } from "@/lib/services/customers";
 
+export const dynamic = "force-dynamic";
+
 type EditCustomerPageProps = {
   params: Promise<{ id: string }>;
 };

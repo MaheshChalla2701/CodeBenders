@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import {
   useEffect,
   useRef,
@@ -18,8 +19,22 @@ import {
   WifiOff,
 } from "lucide-react";
 import type { AssistantStatus } from "@/lib/services/assistant";
+import type { WorkspaceActionCard, WorkspaceActionOption } from "@/lib/services/assistant-actions";
 import { parsePendingInvoiceReply } from "@/lib/assistant/invoice-command";
+import { isWorkspaceActionText } from "@/lib/assistant/workspace-actions";
 import type { AssistantAgent, AssistantRoute } from "@/lib/assistant/router";
+import {
+  appendAssistantEntry,
+  clearAssistantChat,
+  getAssistantChatSnapshot,
+  hydrateAssistantChat,
+  nextAssistantMessageId,
+  setAssistantFailedMessage,
+  setAssistantPending,
+  updateAssistantMessages,
+  useAssistantChat,
+  type ChatMessage,
+} from "@/components/assistant/assistant-chat-store";
 import {
   FALLBACK_ERROR,
   InvoiceMessageBody,
@@ -31,6 +46,13 @@ import {
   type CustomerOption,
   type InvoiceMessage,
 } from "@/components/assistant/invoice-command-chat";
+import {
+  WorkspaceActionMessageBody,
+  confirmWorkspaceActionRequest,
+  prepareWorkspaceActionRequest,
+  workspaceActionReply,
+  type WorkspaceActionMessage,
+} from "@/components/assistant/workspace-action-chat";
 
 type QueryResult = { answer: string; factsUsed: string[]; agent: AssistantAgent };
 type ApiResponse<T> = {
@@ -38,26 +60,17 @@ type ApiResponse<T> = {
   data?: T;
   error?: { message?: string };
 };
-type ChatMessage = {
-  kind: "chat";
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  factsUsed?: string[];
-  agent?: AssistantAgent;
-  tone?: "default" | "error";
-};
-type InvoiceEntry = { kind: "invoice"; message: InvoiceMessage };
-type Entry = ChatMessage | InvoiceEntry;
 
-const SUGGESTIONS = [
+const SUGGESTIONS: Array<{ label: string; prompt: string; action?: boolean }> = [
   { label: "Check money owed", prompt: "How much money do customers owe me?" },
   { label: "Review overdue invoices", prompt: "Which invoices are overdue?" },
   {
     label: "Check the next 30 days",
     prompt: "Will I have enough cash for bills in the next 30 days?",
   },
-  { label: "Create an invoice draft", prompt: "Create an invoice of 5000 for a customer" },
+  { label: "Create an invoice draft", prompt: "Create an invoice of 5000 for a customer", action: true },
+  { label: "Issue a draft invoice", prompt: "Issue draft invoice", action: true },
+  { label: "Record a payment", prompt: "Record payment", action: true },
 ];
 const MAX_HISTORY_ENTRIES = 10;
 const MAX_HISTORY_CONTENT = 2000;
@@ -98,25 +111,22 @@ function cleanAssistantFormatting(content: string): string {
 }
 
 export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStatus }) {
+  const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
-  const [messages, setMessages] = useState<Entry[]>([]);
+  const { messages, pending, failedMessage } = useAssistantChat();
   const [input, setInput] = useState("");
-  const [pending, setPending] = useState(false);
   const [consentPending, setConsentPending] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
-  const [failedMessage, setFailedMessage] = useState<string | null>(null);
-  const idCounter = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    hydrateAssistantChat();
+  }, []);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, pending]);
-
-  function nextId(): string {
-    idCounter.current += 1;
-    return `msg-${idCounter.current}`;
-  }
 
   function appendAssistantMessage(
     content: string,
@@ -124,24 +134,21 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
   ) {
     const message: ChatMessage = {
       kind: "chat",
-      id: nextId(),
+      id: nextAssistantMessageId(),
       role: "assistant",
       content,
       ...options,
     };
-    setMessages((current) => [...current, message]);
+    appendAssistantEntry(message);
   }
 
   function appendInvoiceText(text: string, link?: InvoiceMessage["link"]) {
-    const id = nextId();
-    setMessages((current) => [
-      ...current,
-      { kind: "invoice", message: { id, text, link } },
-    ]);
+    const id = nextAssistantMessageId();
+    appendAssistantEntry({ kind: "invoice", message: { id, text, link } });
   }
 
   function resolveInvoice(id: string) {
-    setMessages((current) =>
+    updateAssistantMessages((current) =>
       current.map((entry) =>
         entry.kind === "invoice" && entry.message.id === id
           ? { ...entry, message: { ...entry.message, resolved: true } }
@@ -150,9 +157,97 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     );
   }
 
+  function resolveAction(id: string) {
+    updateAssistantMessages((current) =>
+      current.map((entry) =>
+        entry.kind === "action" && entry.message.id === id
+          ? { ...entry, message: { ...entry.message, resolved: true } }
+          : entry,
+      ),
+    );
+  }
+
+  function findActiveAction(): WorkspaceActionMessage | null {
+    const currentMessages = getAssistantChatSnapshot().messages;
+    for (let index = currentMessages.length - 1; index >= 0; index -= 1) {
+      const entry = currentMessages[index];
+      if (
+        entry.kind === "action" &&
+        !entry.message.resolved &&
+        (entry.message.card || (entry.message.options && entry.message.options.length > 0))
+      ) {
+        return entry.message;
+      }
+    }
+    return null;
+  }
+
+  function updateActionCard(id: string, card: WorkspaceActionCard) {
+    updateAssistantMessages((current) =>
+      current.map((entry) =>
+        entry.kind === "action" && entry.message.id === id
+          ? { ...entry, message: { ...entry.message, card } }
+          : entry,
+      ),
+    );
+  }
+
+  function chooseActionOption(message: WorkspaceActionMessage, option: WorkspaceActionOption) {
+    resolveAction(message.id);
+    const replyId = nextAssistantMessageId();
+    appendAssistantEntry({
+      kind: "action",
+      message: { id: replyId, text: "", card: option.card },
+    });
+  }
+
+  function cancelWorkspaceAction(message: WorkspaceActionMessage) {
+    resolveAction(message.id);
+    appendInvoiceText("Cancelled. Nothing was saved.");
+  }
+
+  async function confirmWorkspaceAction(message: WorkspaceActionMessage) {
+    if (!message.card) return;
+    setAssistantPending(true);
+    setAssistantFailedMessage(null);
+    try {
+      const result = await confirmWorkspaceActionRequest(message.card);
+      resolveAction(message.id);
+      appendInvoiceText(result.message, result.link);
+      router.refresh();
+    } catch (error) {
+      appendAssistantMessage(error instanceof Error ? error.message : FALLBACK_ERROR, {
+        tone: "error",
+      });
+    } finally {
+      setAssistantPending(false);
+    }
+  }
+
+  async function handlePendingActionReply(
+    message: WorkspaceActionMessage,
+    text: string,
+  ): Promise<boolean> {
+    const reply = parsePendingInvoiceReply(text);
+    if (reply.kind === "cancel") {
+      cancelWorkspaceAction(message);
+      return true;
+    }
+    if (reply.kind === "confirm") {
+      if (!message.card) {
+        appendInvoiceText("Choose one of the options above before I save.");
+      } else {
+        await confirmWorkspaceAction(message);
+      }
+      return true;
+    }
+    return false;
+  }
+
   function findActiveInvoice(): InvoiceMessage | null {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const entry = messages[index];
+    const currentMessages = getAssistantChatSnapshot().messages;
+    for (let index = currentMessages.length - 1; index >= 0; index -= 1) {
+      const entry = currentMessages[index];
       if (entry.kind === "invoice" && entry.message.card && !entry.message.resolved) {
         return entry.message;
       }
@@ -161,7 +256,7 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
   }
 
   function updateInvoiceDueDate(id: string, dueDate: string) {
-    setMessages((current) =>
+    updateAssistantMessages((current) =>
       current.map((entry) =>
         entry.kind === "invoice" && entry.message.id === id && entry.message.card
           ? {
@@ -229,8 +324,8 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
   }
 
   function getHistory() {
-    return messages
-      .filter(
+    return getAssistantChatSnapshot()
+      .messages.filter(
         (entry): entry is ChatMessage =>
           entry.kind === "chat" && entry.tone !== "error",
       )
@@ -282,7 +377,7 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
 
   async function sendMessage(textValue = input, appendUser = true) {
     const text = textValue.trim();
-    if (pending || !text) return;
+    if (getAssistantChatSnapshot().pending || !text) return;
 
     if (text.length > 1000) {
       appendAssistantMessage("Keep your message to 1,000 characters or fewer.", {
@@ -294,19 +389,24 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     if (appendUser) {
       const userMessage: ChatMessage = {
         kind: "chat",
-        id: nextId(),
+        id: nextAssistantMessageId(),
         role: "user",
         content: text,
       };
-      setMessages((current) => [...current, userMessage]);
+      appendAssistantEntry(userMessage);
     }
     setInput("");
-    setFailedMessage(null);
-    setPending(true);
+    setAssistantFailedMessage(null);
+    setAssistantPending(true);
 
     try {
       const activeInvoice = findActiveInvoice();
       if (activeInvoice && (await handlePendingInvoiceReply(activeInvoice, text))) {
+        return;
+      }
+
+      const activeAction = findActiveAction();
+      if (activeAction && (await handlePendingActionReply(activeAction, text))) {
         return;
       }
 
@@ -316,16 +416,30 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         return;
       }
 
+      if (isWorkspaceActionText(text)) {
+        const prepared = await prepareWorkspaceActionRequest(text);
+        if (prepared.status === "error") {
+          appendAssistantMessage(prepared.message, { tone: "error" });
+        } else {
+          if (activeInvoice) resolveInvoice(activeInvoice.id);
+          if (activeAction) resolveAction(activeAction.id);
+          const replyId = nextAssistantMessageId();
+          appendAssistantEntry({
+            kind: "action",
+            message: workspaceActionReply(replyId, prepared),
+          });
+        }
+        return;
+      }
+
       const route = await selectAgent(text);
       if (route.agent === "invoice") {
         const prepared = await prepareInvoiceCommand(text);
         if (isInvoiceCommand(prepared)) {
           if (activeInvoice) resolveInvoice(activeInvoice.id);
-          const replyId = nextId();
-          setMessages((current) => [
-            ...current,
-            { kind: "invoice", message: invoiceReply(replyId, prepared) },
-          ]);
+          if (activeAction) resolveAction(activeAction.id);
+          const replyId = nextAssistantMessageId();
+          appendAssistantEntry({ kind: "invoice", message: invoiceReply(replyId, prepared) });
         } else {
           appendAssistantMessage(prepared.message, { agent: "invoice", tone: "error" });
         }
@@ -336,10 +450,14 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         resolveInvoice(activeInvoice.id);
         appendInvoiceText("Closed the unfinished invoice proposal. Nothing was saved.");
       }
+      if (activeAction) {
+        resolveAction(activeAction.id);
+        appendInvoiceText("Closed the unfinished action. Nothing was saved.");
+      }
 
       if (!status.available) {
         appendAssistantMessage(assistantUnavailableMessage(status), { tone: "error" });
-        if (status.configured) setFailedMessage(text);
+        if (status.configured) setAssistantFailedMessage(text);
         return;
       }
 
@@ -358,9 +476,9 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
           : "I could not reach the assistant. Check your connection and try again.",
         { tone: "error" },
       );
-      setFailedMessage(text);
+      setAssistantFailedMessage(text);
     } finally {
-      setPending(false);
+      setAssistantPending(false);
     }
   }
 
@@ -379,6 +497,7 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         return;
       }
       setStatus(json.data);
+      router.refresh();
     } catch {
       setStatusError("Could not reach the app. Check your connection and try again.");
     } finally {
@@ -399,8 +518,7 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
   }
 
   function startNewConversation() {
-    setMessages([]);
-    setFailedMessage(null);
+    clearAssistantChat();
     setStatusError(null);
     setInput("");
     requestAnimationFrame(() => inputRef.current?.focus());
@@ -408,7 +526,7 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
 
   function retryFailedMessage() {
     if (!failedMessage || pending || !status.available) return;
-    setMessages((current) => {
+    updateAssistantMessages((current) => {
       const last = current.at(-1);
       return last?.kind === "chat" && last.tone === "error"
         ? current.slice(0, -1)
@@ -421,21 +539,18 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     if (message.card?.kind !== "choose") return;
     const { amountPaise, issueDate, dueDate, dueDateIsDefault } = message.card;
     resolveInvoice(message.id);
-    const replyId = nextId();
-    setMessages((current) => [
-      ...current,
-      {
-        kind: "invoice",
-        message: invoiceChoiceReply(
-          replyId,
-          option,
-          amountPaise,
-          issueDate,
-          dueDate,
-          dueDateIsDefault,
-        ),
-      },
-    ]);
+    const replyId = nextAssistantMessageId();
+    appendAssistantEntry({
+      kind: "invoice",
+      message: invoiceChoiceReply(
+        replyId,
+        option,
+        amountPaise,
+        issueDate,
+        dueDate,
+        dueDateIsDefault,
+      ),
+    });
   }
 
   function cancelInvoice(message: InvoiceMessage) {
@@ -451,21 +566,25 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         ? { newCustomerName: card.customerName }
         : { customerId: card.customerId };
 
-    setPending(true);
-    setFailedMessage(null);
+    setAssistantPending(true);
+    setAssistantFailedMessage(null);
     try {
       const data = await saveInvoice(body, card.amountPaise, card.dueDate);
       resolveInvoice(message.id);
-      appendInvoiceText(`Saved draft invoice ${data.invoiceNumber}.`, {
-        href: `/invoices/${data.invoiceId}`,
-        label: "View invoice",
-      });
+      appendInvoiceText(
+        `Saved draft invoice ${data.invoiceNumber}. It now appears under Invoices (issue it to include it in receivables and forecasts).`,
+        {
+          href: `/invoices/${data.invoiceId}`,
+          label: "View invoice",
+        },
+      );
+      router.refresh();
     } catch (error) {
       appendAssistantMessage(error instanceof Error ? error.message : FALLBACK_ERROR, {
         tone: "error",
       });
     } finally {
-      setPending(false);
+      setAssistantPending(false);
     }
   }
 
@@ -591,18 +710,19 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
             </div>
             <h2 className="mt-4 text-xl font-semibold text-slate-950">What can I help you with?</h2>
             <p className="mt-2 max-w-lg text-sm leading-6 text-slate-600">
-              Ask about receivables, overdue invoices, bills, or your 30-day cash forecast. I can
-              also prepare an invoice draft and will always ask before saving it.
+              Ask about receivables, overdue invoices, bills, or your 30-day cash forecast. You can
+              also create or issue invoices, record payments, add or pay bills, and add customers —
+              everything saves only after you confirm.
             </p>
             <div className="mt-6 grid w-full gap-2 sm:grid-cols-2" aria-label="Suggested messages">
-              {SUGGESTIONS.map((suggestion, index) => (
+              {SUGGESTIONS.map((suggestion) => (
                 <button
                   key={suggestion.label}
                   type="button"
                   onClick={() => void sendMessage(suggestion.prompt)}
                   className="group flex min-h-12 items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-sm font-medium text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:shadow focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2"
                 >
-                  {index === SUGGESTIONS.length - 1 ? (
+                  {suggestion.action ? (
                     <FilePlus2 className="h-4 w-4 shrink-0 text-teal-600" aria-hidden="true" />
                   ) : (
                     <Sparkles className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
@@ -616,6 +736,30 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
 
         <div className="mx-auto max-w-3xl space-y-5">
           {messages.map((entry) => {
+            if (entry.kind === "action") {
+              const message = entry.message;
+              return (
+                <div key={message.id} className="flex items-start gap-2.5 sm:gap-3">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-teal-800 text-white">
+                    <Bot className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div className="min-w-0 max-w-[88%]">
+                    <p className="mb-1 text-xs font-medium text-slate-500">CashPilot</p>
+                    <div className="space-y-3 rounded-2xl rounded-tl-sm bg-white px-4 py-3 text-sm leading-6 text-slate-800 shadow-sm ring-1 ring-slate-200/80">
+                      <WorkspaceActionMessageBody
+                        message={message}
+                        pending={pending}
+                        onChoose={(option) => chooseActionOption(message, option)}
+                        onUpdateCard={(card) => updateActionCard(message.id, card)}
+                        onConfirm={() => void confirmWorkspaceAction(message)}
+                        onCancel={() => cancelWorkspaceAction(message)}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
             if (entry.kind === "invoice") {
               const message = entry.message;
               return (

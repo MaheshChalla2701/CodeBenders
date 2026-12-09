@@ -6,6 +6,8 @@ import { ArchiveButton } from "@/components/customers/archive-button";
 import { formatINR } from "@/lib/financial/money";
 import { getCustomerDetail } from "@/lib/services/customers";
 
+export const dynamic = "force-dynamic";
+
 type CustomerDetailPageProps = {
   params: Promise<{ id: string }>;
 };

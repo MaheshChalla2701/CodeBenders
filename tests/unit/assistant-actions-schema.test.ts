@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assistantConfirmSchema,
   assistantPrepareSchema,
+  assistantWorkspaceConfirmSchema,
 } from "@/lib/schemas/assistant-actions";
 
 describe("assistantPrepareSchema", () => {
@@ -52,5 +53,70 @@ describe("assistantConfirmSchema", () => {
     ],
   ])("rejects %s", (_label, input) => {
     expect(assistantConfirmSchema.safeParse(input).success).toBe(false);
+  });
+});
+
+describe("assistantWorkspaceConfirmSchema", () => {
+  it("accepts valid issue, payment, bill, pay_bill, and customer payloads", () => {
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "issue_invoice",
+        invoiceId: "inv-1",
+      }).success,
+    ).toBe(true);
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "record_payment",
+        invoiceId: "inv-1",
+        amountRupees: 2500,
+        method: "UPI",
+        paymentDate: "2026-12-09",
+      }).success,
+    ).toBe(true);
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "create_bill",
+        title: "Studio Rent",
+        category: "Rent",
+        amountRupees: 15000,
+        firstDueDate: "2026-12-20",
+        recurrence: "MONTHLY",
+      }).success,
+    ).toBe(true);
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "pay_bill",
+        billId: "bill-1",
+        dueDate: "2026-12-10",
+      }).success,
+    ).toBe(true);
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "create_customer",
+        name: "Acme Design",
+        email: "team@acme.in",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects invalid workspace action payloads", () => {
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "record_payment",
+        invoiceId: "inv-1",
+        amountRupees: 0,
+        method: "UPI",
+      }).success,
+    ).toBe(false);
+    expect(
+      assistantWorkspaceConfirmSchema.safeParse({
+        action: "create_bill",
+        title: "Hosting",
+        category: "Software",
+        amountRupees: 800,
+        firstDueDate: "2026-02-30",
+        recurrence: "NONE",
+      }).success,
+    ).toBe(false);
   });
 });

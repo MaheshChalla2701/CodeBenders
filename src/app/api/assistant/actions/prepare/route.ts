@@ -7,8 +7,9 @@ import {
   readJsonBody,
   serviceErrorResponse,
 } from "@/lib/api/respond";
+import { isInvoiceCommandText } from "@/lib/assistant/invoice-command";
 import { assistantPrepareSchema } from "@/lib/schemas/assistant-actions";
-import { prepareInvoiceCommand } from "@/lib/services/assistant-actions";
+import { prepareInvoiceCommand, prepareWorkspaceAction } from "@/lib/services/assistant-actions";
 
 export const runtime = "nodejs";
 
@@ -29,7 +30,10 @@ export async function POST(request: Request) {
         fieldErrorsFrom(parsed.error.issues),
       );
     }
-    const data = await prepareInvoiceCommand(parsed.data.message);
+    const message = parsed.data.message;
+    const data = isInvoiceCommandText(message)
+      ? await prepareInvoiceCommand(message)
+      : await prepareWorkspaceAction(message);
     return jsonResponse({ success: true, data });
   } catch (error) {
     return serviceErrorResponse(error);

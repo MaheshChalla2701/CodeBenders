@@ -7,6 +7,8 @@ import { ServiceError } from "@/lib/services/errors";
 import { listCustomers } from "@/lib/services/customers";
 import { getInvoiceDetail } from "@/lib/services/invoices";
 
+export const dynamic = "force-dynamic";
+
 type EditInvoicePageProps = {
   params: Promise<{ id: string }>;
 };

@@ -32,6 +32,7 @@ const DUE_DATE_CLAUSE_RE =
 
 const INVOICE_KEYWORD_RE = /\binvoice\b/i;
 const CREATE_INTENT_RE = /\b(?:add|create|draft|generate|make|new|prepare)\b/i;
+const NON_CREATE_PREFIX_RE = /^(?:please\s+)?(?:issue|finalize|finalise|publish|pay|mark|record|send)\b/i;
 
 // ASCII punctuation (ranges: ! to /, : to @, [ to backtick, { to ~).
 const PUNCT_RE = /[!-\/:-@\[-`{-~]/g;
@@ -42,6 +43,9 @@ const PUNCT_RE = /[!-\/:-@\[-`{-~]/g;
  */
 export function isInvoiceCommandText(text: string): boolean {
   const trimmed = text.trim();
+  if (NON_CREATE_PREFIX_RE.test(trimmed)) {
+    return false;
+  }
   return (
     INVOICE_KEYWORD_RE.test(trimmed) &&
     (CREATE_INTENT_RE.test(trimmed) || /^invoice\b/i.test(trimmed))

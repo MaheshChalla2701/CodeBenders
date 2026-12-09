@@ -7,6 +7,8 @@ import { formatINR } from "@/lib/financial/money";
 import { listCustomers } from "@/lib/services/customers";
 import { listInvoices, type InvoiceListFilters } from "@/lib/services/invoices";
 
+export const dynamic = "force-dynamic";
+
 type InvoicesPageProps = {
   searchParams: Promise<{
     status?: string;

@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { BusinessForm, type BusinessFormInitial } from "@/components/business/business-form";
+import { AppearanceCard } from "@/components/theme/appearance-card";
 import { prisma } from "@/lib/db/client";
 
 export const dynamic = "force-dynamic";
@@ -35,6 +36,7 @@ export default async function SettingsPage() {
         <BusinessForm mode="edit" initial={initial} />
       </section>
       <aside className="space-y-5">
+        <AppearanceCard />
         <section className="rounded-2xl border border-teal-100 bg-teal-50/70 p-5">
           <p className="cp-eyebrow">Your financial starting point</p>
           <h2 className="mt-3 text-base font-semibold text-teal-950">Keep your forecast grounded.</h2>

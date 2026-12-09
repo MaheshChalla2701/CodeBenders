@@ -220,6 +220,15 @@ test("assistant can create a new customer and invoice only after confirmation", 
   await page.getByRole("link", { name: "View invoice" }).click();
   await expect(page.getByText(customerName, { exact: false }).first()).toBeVisible();
   await expect(page.getByText("Draft", { exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Invoices", exact: true }).click();
+  await expect(page.getByText(customerName, { exact: false }).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "Customers", exact: true }).click();
+  await expect(page.getByText(customerName, { exact: false }).first()).toBeVisible();
+
+  await page.getByRole("link", { name: "AI Assistant", exact: true }).click();
+  await expect(page.getByText(/Saved draft invoice INV-/)).toBeVisible();
   expect(failures).toEqual([]);
 });
 

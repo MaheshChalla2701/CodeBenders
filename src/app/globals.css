@@ -104,3 +104,519 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ================================
+   Day / Night Pill Toggle
+   ================================ */
+.day-night-toggle {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 64px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  cursor: pointer;
+  background: linear-gradient(180deg, #539BE8 0%, #76B4EA 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(83, 155, 232, 0.25);
+  transition: transform 0.15s ease, background 0.45s ease, box-shadow 0.45s ease;
+}
+
+.day-night-toggle:hover {
+  transform: scale(1.05);
+}
+
+.day-night-toggle.is-dark {
+  background: linear-gradient(180deg, #1E2337 0%, #2A314E 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.dnt-orb {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #FFD028 0%, #F5A623 100%);
+  box-shadow: 0 0 12px rgba(255, 208, 40, 0.8), inset 0 -1.5px 3px rgba(180, 110, 0, 0.35);
+  transform: translateX(0px);
+  transition: transform 0.45s cubic-bezier(0.34, 1.4, 0.64, 1), background 0.45s ease, box-shadow 0.45s ease;
+  pointer-events: none;
+}
+
+.day-night-toggle.is-dark .dnt-orb {
+  transform: translateX(32px);
+  background: linear-gradient(135deg, #E6EAF0 0%, #CAD2E0 100%);
+  box-shadow: 0 0 10px rgba(230, 234, 240, 0.5), inset 0 -1.5px 3px rgba(100, 115, 140, 0.4);
+}
+
+.dnt-craters {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: rotate(-45deg) scale(0.6);
+  transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.34, 1.4, 0.64, 1);
+}
+
+.day-night-toggle.is-dark .dnt-craters {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.dnt-crater {
+  position: absolute;
+  border-radius: 50%;
+  background: #9CA7BA;
+  box-shadow: inset 0.5px 0.5px 1px rgba(0, 0, 0, 0.25);
+}
+
+.dnt-crater-1 {
+  top: 11px;
+  left: 4.5px;
+  width: 6.5px;
+  height: 6.5px;
+}
+
+.dnt-crater-2 {
+  top: 5px;
+  left: 12.5px;
+  width: 4.5px;
+  height: 4.5px;
+}
+
+.dnt-crater-3 {
+  top: 13px;
+  left: 14px;
+  width: 3.5px;
+  height: 3.5px;
+}
+
+.dnt-clouds {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 44px;
+  height: 24px;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.45s cubic-bezier(0.34, 1.3, 0.64, 1), transform 0.45s cubic-bezier(0.34, 1.3, 0.64, 1);
+  pointer-events: none;
+}
+
+.day-night-toggle.is-dark .dnt-clouds {
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+.dnt-cloud-puff {
+  position: absolute;
+  border-radius: 50%;
+}
+
+.dnt-cloud-puff-1 {
+  right: 22px;
+  bottom: 3px;
+  width: 14px;
+  height: 14px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.dnt-cloud-puff-2 {
+  right: 11px;
+  bottom: 5px;
+  width: 18px;
+  height: 18px;
+  background: #FFFFFF;
+}
+
+.dnt-cloud-puff-3 {
+  right: 2px;
+  bottom: 3px;
+  width: 15px;
+  height: 15px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.dnt-cloud-base {
+  position: absolute;
+  right: 1px;
+  bottom: -2px;
+  width: 38px;
+  height: 11px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+}
+
+.dnt-night-sky {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.dnt-horizon {
+  position: absolute;
+  border-radius: 50%;
+  opacity: 0;
+  transform: scale(0.5);
+  transform-origin: left center;
+  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+.dnt-horizon-outer {
+  top: -12px;
+  left: -14px;
+  width: 55px;
+  height: 55px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.dnt-horizon-inner {
+  top: -6px;
+  left: -10px;
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.day-night-toggle.is-dark .dnt-horizon {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.dnt-star {
+  position: absolute;
+  background: #FFFFFF;
+  opacity: 0;
+  transform: translateY(-12px) rotate(45deg);
+  transition: opacity 0.4s ease, transform 0.45s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+
+.day-night-toggle.is-dark .dnt-star {
+  opacity: 1;
+  transform: translateY(0) rotate(45deg);
+}
+
+.dnt-star-1 {
+  top: 7px;
+  left: 11px;
+  width: 4px;
+  height: 4px;
+  box-shadow: 0 0 4px #FFFFFF;
+}
+
+.dnt-star-2 {
+  top: 19px;
+  left: 8px;
+  width: 2.5px;
+  height: 2.5px;
+  box-shadow: 0 0 3px #FFFFFF;
+  transition-delay: 0.04s;
+}
+
+.dnt-star-3 {
+  top: 13px;
+  left: 20px;
+  width: 3px;
+  height: 3px;
+  box-shadow: 0 0 3px #FFFFFF;
+  transition-delay: 0.08s;
+}
+
+.dnt-star-4 {
+  top: 6px;
+  left: 26px;
+  width: 2.5px;
+  height: 2.5px;
+  box-shadow: 0 0 4px #FFFFFF;
+  transition-delay: 0.12s;
+}
+
+/* ================================
+   Screen-Wide Sky Sweep Transition
+   ================================ */
+html.theme-transition body,
+html.theme-transition header,
+html.theme-transition aside,
+html.theme-transition main,
+html.theme-transition section,
+html.theme-transition footer {
+  transition: background-color 380ms ease, border-color 380ms ease, color 380ms ease !important;
+}
+
+.theme-sweep {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 999999;
+  overflow: hidden;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+}
+
+.theme-sweep-cloud,
+.theme-sweep-star,
+.theme-sweep-comet {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+.theme-sweep-cloud {
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.10));
+  animation-name: theme-sweep-cloud-rtl;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+.theme-sweep-star {
+  filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.85));
+  animation-name: theme-sweep-star-ltr;
+  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-fill-mode: both;
+}
+
+.theme-sweep-star-sparkle {
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 1));
+}
+
+.theme-sweep-comet {
+  height: 2.5px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.45) 55%, #FFFFFF 100%);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+  animation-name: theme-sweep-comet-ltr;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+}
+
+@keyframes theme-sweep-cloud-rtl {
+  0% {
+    transform: translate3d(calc(100vw + 100px), 0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--sweep-opacity, 0.7);
+  }
+  85% {
+    opacity: var(--sweep-opacity, 0.7);
+  }
+  100% {
+    transform: translate3d(calc(-100% - 100px), 0, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes theme-sweep-star-ltr {
+  0% {
+    transform: translate3d(-100px, 0, 0) rotate(0deg) scale(0.6);
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--sweep-opacity, 0.9);
+  }
+  50% {
+    transform: translate3d(50vw, 0, 0) rotate(120deg) scale(1);
+    opacity: var(--sweep-opacity, 0.95);
+  }
+  85% {
+    opacity: var(--sweep-opacity, 0.9);
+  }
+  100% {
+    transform: translate3d(calc(100vw + 100px), 0, 0) rotate(240deg) scale(0.6);
+    opacity: 0;
+  }
+}
+
+@keyframes theme-sweep-comet-ltr {
+  0% {
+    transform: translate3d(-240px, 0, 0) rotate(-10deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(calc(100vw + 300px), 140px, 0) rotate(-10deg);
+    opacity: 0;
+  }
+}
+
+/* ================================
+   Dark Theme Surface Overrides
+   ================================ */
+html[data-theme="dark"] body,
+html.dark body {
+  background: #0b1220;
+  color: #e2e8f0;
+}
+
+html.dark ::selection {
+  background: #115e59;
+  color: #f8fafc;
+}
+
+html.dark .cp-workspace {
+  background-color: #0b1220;
+  color: #e2e8f0;
+}
+
+html.dark .cp-workspace aside,
+html.dark .cp-panel {
+  background-color: #111a2e;
+  border-color: #1e293b;
+  color: #e2e8f0;
+  box-shadow: 0 2px 10px -4px rgb(0 0 0 / 0.45);
+}
+
+html.dark .cp-eyebrow {
+  color: #5eead4;
+}
+
+html.dark .cp-button-secondary {
+  background-color: #162238;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+html.dark .cp-button-secondary:hover {
+  background-color: #1e293b;
+  border-color: #2dd4bf;
+}
+
+html.dark .cp-input,
+html.dark input:not([type="checkbox"]):not([type="radio"]),
+html.dark select,
+html.dark textarea {
+  background-color: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+html.dark .cp-input::placeholder,
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b;
+}
+
+html.dark .cp-table thead {
+  background-color: #0f172a;
+  color: #94a3b8;
+}
+
+html.dark .cp-table tbody {
+  border-color: #1e293b;
+}
+
+html.dark .cp-table tbody tr:hover {
+  background-color: #162238;
+}
+
+html.dark .cp-table td a {
+  color: #5eead4;
+}
+
+html.dark .cp-workspace .bg-white {
+  background-color: #111a2e;
+}
+
+html.dark .cp-workspace .bg-slate-50,
+html.dark .cp-workspace .bg-slate-50\/70 {
+  background-color: #0f172a;
+}
+
+html.dark .cp-workspace .bg-teal-50,
+html.dark .cp-workspace .bg-teal-50\/70 {
+  background-color: rgba(19, 78, 74, 0.35);
+  border-color: rgba(45, 212, 191, 0.25);
+}
+
+html.dark .cp-workspace .bg-amber-50,
+html.dark .cp-workspace .bg-amber-50\/50 {
+  background-color: rgba(120, 53, 15, 0.28);
+  border-color: rgba(251, 191, 36, 0.3);
+}
+
+html.dark .cp-workspace .bg-rose-50,
+html.dark .cp-workspace .bg-rose-50\/60,
+html.dark .cp-workspace .bg-red-50 {
+  background-color: rgba(127, 29, 29, 0.28);
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+html.dark .cp-workspace .border-slate-200,
+html.dark .cp-workspace .border-slate-200\/80,
+html.dark .cp-workspace .border-slate-100,
+html.dark .cp-workspace .border-slate-300,
+html.dark .cp-workspace .divide-slate-200 > :not([hidden]) ~ :not([hidden]),
+html.dark .cp-workspace .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #1e293b;
+}
+
+html.dark .cp-workspace .ring-slate-200\/80 {
+  --tw-ring-color: #1e293b;
+}
+
+html.dark .cp-workspace .text-slate-950,
+html.dark .cp-workspace .text-slate-900,
+html.dark .cp-workspace .text-slate-800 {
+  color: #f1f5f9;
+}
+
+html.dark .cp-workspace .text-slate-700,
+html.dark .cp-workspace .text-slate-600 {
+  color: #cbd5e1;
+}
+
+html.dark .cp-workspace .text-slate-500,
+html.dark .cp-workspace .text-slate-400 {
+  color: #94a3b8;
+}
+
+html.dark .cp-workspace .text-teal-950,
+html.dark .cp-workspace .text-teal-900,
+html.dark .cp-workspace .text-teal-800,
+html.dark .cp-workspace .text-teal-700 {
+  color: #5eead4;
+}
+
+html.dark .cp-workspace .text-teal-900\/70,
+html.dark .cp-workspace .text-teal-900\/80 {
+  color: #99f6e4;
+}
+
+html.dark .cp-workspace .text-amber-900,
+html.dark .cp-workspace .text-amber-800 {
+  color: #fcd34d;
+}
+
+html.dark .cp-workspace .text-rose-800,
+html.dark .cp-workspace .text-rose-700,
+html.dark .cp-workspace .text-red-900,
+html.dark .cp-workspace .text-red-800,
+html.dark .cp-workspace .text-red-700 {
+  color: #fca5a5;
+}
+
+html.dark .cp-workspace .hover\:bg-slate-50:hover {
+  background-color: #162238;
+}
+
+html.dark .cp-workspace .hover\:bg-slate-200\/70:hover {
+  background-color: #1e293b;
+}
+
+html.dark .cp-workspace .bg-slate-200\/80,
+html.dark .cp-workspace .bg-slate-100 {
+  background-color: #1e293b;
+}

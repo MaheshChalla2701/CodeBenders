@@ -8,6 +8,8 @@ import { formatINR } from "@/lib/financial/money";
 import { ServiceError } from "@/lib/services/errors";
 import { getInvoiceDetail } from "@/lib/services/invoices";
 
+export const dynamic = "force-dynamic";
+
 type InvoiceDetailPageProps = {
   params: Promise<{ id: string }>;
 };

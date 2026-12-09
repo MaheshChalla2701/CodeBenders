@@ -5,6 +5,8 @@ import { AppShell } from "@/components/layout/app-shell";
 import { formatINR } from "@/lib/financial/money";
 import { listCustomers } from "@/lib/services/customers";
 
+export const dynamic = "force-dynamic";
+
 type CustomersPageProps = {
   searchParams: Promise<{ search?: string }>;
 };

@@ -548,8 +548,9 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
               <div>
                 <p className="text-sm font-semibold text-teal-950">Enable online financial Q&amp;A?</p>
                 <p className="mt-0.5 max-w-3xl text-xs leading-5 text-teal-800">
-                  Only the minimum financial facts needed for your question are sent to Groq. Your
-                  local database and contact details stay on this computer.
+                  Online answers send your question, recent chat, and relevant financial facts to
+                  Groq. Those facts can include customer names and invoice numbers; the full
+                  database, email addresses, and phone numbers are not sent.
                 </p>
               </div>
             </div>

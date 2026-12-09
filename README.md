@@ -24,6 +24,8 @@ Requirements: Node.js 22.13 or later and a PostgreSQL database. A Neon developme
 
 2. Copy `.env.example` to `.env` and set `DATABASE_URL` to the direct PostgreSQL connection string and `DATABASE_URL_POOLED` to the provider's pooled connection string. Add `GROQ_API_KEY` only if you want to enable the optional AI assistant.
 
+   `APP_ORIGIN` should be the exact site origin (for example, `http://localhost:3000` locally or `https://code-benders.vercel.app` in Vercel). For multiple trusted origins, use a comma-separated `APP_ORIGINS` value.
+
 3. Apply the committed migrations:
 
    ```bash

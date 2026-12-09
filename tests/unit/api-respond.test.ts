@@ -1,7 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isForbiddenOrigin, readJsonBody } from "@/lib/api/respond";
 
 describe("API request safety", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("accepts only loopback origins on the configured app port", () => {
     expect(
       isForbiddenOrigin(new Request("http://127.0.0.1:3000/api/test", {
@@ -16,6 +18,21 @@ describe("API request safety", () => {
     expect(
       isForbiddenOrigin(new Request("http://127.0.0.1:3000/api/test", {
         headers: { origin: "https://localhost:3000" },
+      })),
+    ).toBe(true);
+  });
+
+  it("accepts configured production origins and rejects other sites", () => {
+    vi.stubEnv("APP_ORIGIN", "https://code-benders.vercel.app");
+
+    expect(
+      isForbiddenOrigin(new Request("https://code-benders.vercel.app/api/test", {
+        headers: { origin: "https://code-benders.vercel.app" },
+      })),
+    ).toBe(false);
+    expect(
+      isForbiddenOrigin(new Request("https://attacker.example/api/test", {
+        headers: { origin: "https://attacker.example" },
       })),
     ).toBe(true);
   });

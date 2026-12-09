@@ -20,3 +20,6 @@ prisma/e2e.db*
 .DS_Store
 *.log
 .codebenders/scratch/
+
+.vercel
+.env*

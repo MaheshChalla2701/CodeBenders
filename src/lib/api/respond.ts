@@ -69,12 +69,32 @@ function isLocalOrigin(origin: string): boolean {
   }
 }
 
+function isConfiguredOrigin(origin: string): boolean {
+  const allowedOrigins = (process.env.APP_ORIGINS ?? process.env.APP_ORIGIN ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+
+  try {
+    const requestOrigin = new URL(origin).origin;
+    return allowedOrigins.some((value) => {
+      try {
+        return new URL(value).origin === requestOrigin;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 /**
- * True when the request carries an Origin header that is not localhost or 127.0.0.1.
+ * True when the request carries an Origin header outside localhost or the configured app origins.
  */
 export function isForbiddenOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
-  return origin !== null && !isLocalOrigin(origin);
+  return origin !== null && !isLocalOrigin(origin) && !isConfiguredOrigin(origin);
 }
 
 export function forbiddenResponse(): NextResponse {

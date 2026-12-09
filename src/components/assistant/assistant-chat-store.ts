@@ -19,16 +19,30 @@ export type InvoiceEntry = { kind: "invoice"; message: InvoiceMessage };
 export type WorkspaceActionEntry = { kind: "action"; message: WorkspaceActionMessage };
 export type Entry = ChatMessage | InvoiceEntry | WorkspaceActionEntry;
 
+export type AssistantChatSession = {
+  id: string;
+  title: string;
+  updatedAt: string;
+  messages: Entry[];
+  failedMessage: string | null;
+};
+
 export type AssistantChatSnapshot = {
+  activeChatId: string | null;
+  sessions: AssistantChatSession[];
   messages: Entry[];
   pending: boolean;
   failedMessage: string | null;
 };
 
-export const ASSISTANT_CHAT_STORAGE_KEY = "cashpilot.assistant.chat.v1";
+export const LEGACY_CHAT_STORAGE_KEY = "cashpilot.assistant.chat.v1";
+export const ASSISTANT_CHAT_STORAGE_KEY = "cashpilot.assistant.sessions.v1";
 const MAX_PERSISTED_MESSAGES = 60;
+const MAX_SESSIONS = 30;
 
 const SERVER_SNAPSHOT: AssistantChatSnapshot = {
+  activeChatId: null,
+  sessions: [],
   messages: [],
   pending: false,
   failedMessage: null,
@@ -38,6 +52,7 @@ let snapshot: AssistantChatSnapshot = SERVER_SNAPSHOT;
 let hydrated = false;
 let storageListenerAttached = false;
 let idCounter = 0;
+let sessionCounter = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -81,45 +96,140 @@ function syncIdCounter(entries: ReadonlyArray<Entry>) {
   }
 }
 
-function readStoredState(): Pick<AssistantChatSnapshot, "messages" | "failedMessage"> {
-  if (typeof window === "undefined") {
-    return { messages: [], failedMessage: null };
+function deriveChatTitle(messages: ReadonlyArray<Entry>): string {
+  for (const entry of messages) {
+    if (entry.kind === "chat" && entry.role === "user") {
+      const clean = entry.content.replace(/\s+/g, " ").trim();
+      if (clean) return clean.length > 56 ? `${clean.slice(0, 55)}…` : clean;
+    }
   }
+  for (const entry of messages) {
+    const text = entry.kind === "chat" ? entry.content : entry.message.text;
+    const clean = text.replace(/\s+/g, " ").trim();
+    if (clean) return clean.length > 56 ? `${clean.slice(0, 55)}…` : clean;
+  }
+  return "New conversation";
+}
+
+function nextSessionId(): string {
+  sessionCounter += 1;
+  return `chat-${Date.now()}-${sessionCounter}`;
+}
+
+function isValidSession(value: unknown): value is AssistantChatSession {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  if (typeof candidate.id !== "string" || !candidate.id) return false;
+  if (!Array.isArray(candidate.messages)) return false;
+  return candidate.messages.filter(isValidEntry).length > 0;
+}
+
+function normalizeSession(raw: AssistantChatSession): AssistantChatSession {
+  const messages = raw.messages.filter(isValidEntry).slice(-MAX_PERSISTED_MESSAGES);
+  return {
+    id: raw.id,
+    title: typeof raw.title === "string" && raw.title.trim() ? raw.title : deriveChatTitle(messages),
+    updatedAt:
+      typeof raw.updatedAt === "string" && !Number.isNaN(Date.parse(raw.updatedAt))
+        ? raw.updatedAt
+        : new Date().toISOString(),
+    messages,
+    failedMessage: typeof raw.failedMessage === "string" ? raw.failedMessage : null,
+  };
+}
+
+function readStoredState(): Pick<
+  AssistantChatSnapshot,
+  "activeChatId" | "sessions" | "messages" | "failedMessage"
+> {
+  if (typeof window === "undefined") {
+    return { activeChatId: null, sessions: [], messages: [], failedMessage: null };
+  }
+
   try {
     const raw = window.localStorage.getItem(ASSISTANT_CHAT_STORAGE_KEY);
-    if (!raw) return { messages: [], failedMessage: null };
-    const parsed = JSON.parse(raw) as {
-      messages?: unknown;
-      failedMessage?: unknown;
-    } | null;
-    if (!parsed || typeof parsed !== "object") {
-      return { messages: [], failedMessage: null };
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        activeChatId?: unknown;
+        sessions?: unknown;
+      } | null;
+      if (parsed && typeof parsed === "object") {
+        const sessions = Array.isArray(parsed.sessions)
+          ? parsed.sessions
+              .filter(isValidSession)
+              .map(normalizeSession)
+              .slice(0, MAX_SESSIONS)
+          : [];
+        const activeChatId =
+          typeof parsed.activeChatId === "string" &&
+          sessions.some((session) => session.id === parsed.activeChatId)
+            ? parsed.activeChatId
+            : null;
+        const active = activeChatId
+          ? sessions.find((session) => session.id === activeChatId) ?? null
+          : null;
+        return {
+          activeChatId,
+          sessions,
+          messages: active?.messages ?? [],
+          failedMessage: active?.failedMessage ?? null,
+        };
+      }
     }
-    const messages = Array.isArray(parsed.messages)
-      ? parsed.messages.filter(isValidEntry).slice(-MAX_PERSISTED_MESSAGES)
-      : [];
-    const failedMessage =
-      typeof parsed.failedMessage === "string" ? parsed.failedMessage : null;
-    return { messages, failedMessage };
+
+    // One-time migration from legacy single-chat key if present.
+    const legacyRaw = window.localStorage.getItem(LEGACY_CHAT_STORAGE_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as {
+        messages?: unknown;
+        failedMessage?: unknown;
+      } | null;
+      if (legacy && typeof legacy === "object") {
+        const messages = Array.isArray(legacy.messages)
+          ? legacy.messages.filter(isValidEntry).slice(-MAX_PERSISTED_MESSAGES)
+          : [];
+        const failedMessage =
+          typeof legacy.failedMessage === "string" ? legacy.failedMessage : null;
+        if (messages.length > 0) {
+          const migrated: AssistantChatSession = {
+            id: nextSessionId(),
+            title: deriveChatTitle(messages),
+            updatedAt: new Date().toISOString(),
+            messages,
+            failedMessage,
+          };
+          return {
+            activeChatId: migrated.id,
+            sessions: [migrated],
+            messages: migrated.messages,
+            failedMessage: migrated.failedMessage,
+          };
+        }
+      }
+    }
   } catch {
-    return { messages: [], failedMessage: null };
+    // Ignore invalid JSON.
   }
+
+  return { activeChatId: null, sessions: [], messages: [], failedMessage: null };
 }
 
 function persistState(next: AssistantChatSnapshot) {
   if (typeof window === "undefined" || !hydrated) return;
   try {
-    if (next.messages.length === 0 && next.failedMessage === null) {
+    if (next.sessions.length === 0) {
       window.localStorage.removeItem(ASSISTANT_CHAT_STORAGE_KEY);
+      window.localStorage.removeItem(LEGACY_CHAT_STORAGE_KEY);
       return;
     }
     window.localStorage.setItem(
       ASSISTANT_CHAT_STORAGE_KEY,
       JSON.stringify({
-        messages: next.messages.slice(-MAX_PERSISTED_MESSAGES),
-        failedMessage: next.failedMessage,
+        activeChatId: next.activeChatId,
+        sessions: next.sessions.slice(0, MAX_SESSIONS),
       }),
     );
+    window.localStorage.removeItem(LEGACY_CHAT_STORAGE_KEY);
   } catch {
     // Ignore storage quota / privacy mode errors; in-memory state still works.
   }
@@ -127,6 +237,9 @@ function persistState(next: AssistantChatSnapshot) {
 
 function setSnapshot(next: AssistantChatSnapshot, shouldPersist = true) {
   snapshot = next;
+  for (const session of next.sessions) {
+    syncIdCounter(session.messages);
+  }
   syncIdCounter(next.messages);
   if (shouldPersist) persistState(next);
   emit();
@@ -145,8 +258,8 @@ export function hydrateAssistantChat(): void {
   if (hydrated) return;
   hydrated = true;
   const stored = readStoredState();
-  if (stored.messages.length > 0 || stored.failedMessage !== null) {
-    setSnapshot({ ...snapshot, ...stored }, false);
+  if (stored.sessions.length > 0 || stored.activeChatId !== null) {
+    setSnapshot({ ...snapshot, ...stored }, true);
   }
 }
 
@@ -183,32 +296,150 @@ export function setAssistantPending(pending: boolean): void {
   setSnapshot({ ...snapshot, pending }, false);
 }
 
-export function setAssistantFailedMessage(failedMessage: string | null): void {
-  if (snapshot.failedMessage === failedMessage) return;
-  setSnapshot({ ...snapshot, failedMessage });
-}
+function upsertActiveSession(
+  messages: Entry[],
+  failedMessage: string | null,
+  targetChatId?: string | null,
+  bumpTimestamp = true,
+): AssistantChatSnapshot {
+  const bounded = messages.slice(-MAX_PERSISTED_MESSAGES);
+  if (bounded.length === 0 && failedMessage === null) {
+    return {
+      ...snapshot,
+      messages: [],
+      failedMessage: null,
+    };
+  }
 
-export function appendAssistantEntry(entry: Entry): void {
-  setSnapshot({
+  const chatId = targetChatId ?? snapshot.activeChatId ?? nextSessionId();
+  const existing = snapshot.sessions.find((session) => session.id === chatId);
+  const updatedSession: AssistantChatSession = {
+    id: chatId,
+    title: deriveChatTitle(bounded),
+    updatedAt: bumpTimestamp || !existing ? new Date().toISOString() : existing.updatedAt,
+    messages: bounded,
+    failedMessage,
+  };
+
+  const remaining = snapshot.sessions.filter((session) => session.id !== chatId);
+  const sessions = (bumpTimestamp || !existing
+    ? [updatedSession, ...remaining]
+    : snapshot.sessions.map((session) => (session.id === chatId ? updatedSession : session))
+  ).slice(0, MAX_SESSIONS);
+
+  const isViewingThisChat =
+    targetChatId === undefined ||
+    snapshot.activeChatId === null ||
+    snapshot.activeChatId === chatId;
+
+  return {
     ...snapshot,
-    messages: [...snapshot.messages, entry].slice(-MAX_PERSISTED_MESSAGES),
-  });
+    activeChatId: isViewingThisChat ? chatId : snapshot.activeChatId,
+    sessions,
+    messages: isViewingThisChat ? bounded : snapshot.messages,
+    failedMessage: isViewingThisChat ? failedMessage : snapshot.failedMessage,
+  };
 }
 
-export function updateAssistantMessages(updater: (messages: Entry[]) => Entry[]): void {
-  setSnapshot({
-    ...snapshot,
-    messages: updater(snapshot.messages).slice(-MAX_PERSISTED_MESSAGES),
-  });
+export function ensureActiveAssistantChatId(): string {
+  if (snapshot.activeChatId) return snapshot.activeChatId;
+  const newId = nextSessionId();
+  setSnapshot({ ...snapshot, activeChatId: newId }, false);
+  return newId;
 }
 
+export function setAssistantFailedMessage(
+  failedMessage: string | null,
+  targetChatId?: string | null,
+): void {
+  const id = targetChatId ?? snapshot.activeChatId;
+  if (!id && failedMessage === null) return;
+  const targetSession = id
+    ? snapshot.sessions.find((session) => session.id === id)
+    : undefined;
+  const currentMessages = targetSession?.messages ?? snapshot.messages;
+  if (currentMessages.length === 0 && failedMessage === null) {
+    setSnapshot({ ...snapshot, failedMessage: null }, false);
+    return;
+  }
+  setSnapshot(upsertActiveSession(currentMessages, failedMessage, id, false));
+}
+
+export function appendAssistantEntry(entry: Entry, targetChatId?: string | null): void {
+  const id = targetChatId ?? snapshot.activeChatId ?? nextSessionId();
+  const targetSession = snapshot.sessions.find((session) => session.id === id);
+  const baseMessages =
+    targetSession?.messages ??
+    (snapshot.activeChatId === id || snapshot.activeChatId === null ? snapshot.messages : []);
+  const currentFailed = targetSession?.failedMessage ?? snapshot.failedMessage;
+  setSnapshot(upsertActiveSession([...baseMessages, entry], currentFailed, id, true));
+}
+
+export function updateAssistantMessages(
+  updater: (messages: Entry[]) => Entry[],
+  targetChatId?: string | null,
+): void {
+  const id = targetChatId ?? snapshot.activeChatId;
+  const targetSession = id
+    ? snapshot.sessions.find((session) => session.id === id)
+    : undefined;
+  const baseMessages = targetSession?.messages ?? snapshot.messages;
+  const currentFailed = targetSession?.failedMessage ?? snapshot.failedMessage;
+  setSnapshot(upsertActiveSession(updater(baseMessages), currentFailed, id, false));
+}
+
+/**
+ * Starts a fresh chat while preserving any existing conversations in history.
+ */
 export function clearAssistantChat(): void {
-  setSnapshot({ messages: [], pending: false, failedMessage: null });
+  setSnapshot({
+    ...snapshot,
+    activeChatId: null,
+    messages: [],
+    pending: false,
+    failedMessage: null,
+  });
+}
+
+export function selectAssistantChat(chatId: string): void {
+  const target = snapshot.sessions.find((session) => session.id === chatId);
+  if (!target) return;
+  setSnapshot({
+    ...snapshot,
+    activeChatId: target.id,
+    messages: target.messages,
+    failedMessage: target.failedMessage,
+    pending: false,
+  });
+}
+
+export function deleteAssistantChat(chatId: string): void {
+  const sessions = snapshot.sessions.filter((session) => session.id !== chatId);
+  const deletingActive = snapshot.activeChatId === chatId;
+  setSnapshot({
+    ...snapshot,
+    activeChatId: deletingActive ? null : snapshot.activeChatId,
+    sessions,
+    messages: deletingActive ? [] : snapshot.messages,
+    failedMessage: deletingActive ? null : snapshot.failedMessage,
+    pending: deletingActive ? false : snapshot.pending,
+  });
+}
+
+export function clearAllAssistantHistory(): void {
+  setSnapshot({
+    activeChatId: null,
+    sessions: [],
+    messages: [],
+    pending: false,
+    failedMessage: null,
+  });
 }
 
 export function resetAssistantChatStoreForTests(): void {
   snapshot = SERVER_SNAPSHOT;
   hydrated = false;
   idCounter = 0;
+  sessionCounter = 0;
   listeners.clear();
 }

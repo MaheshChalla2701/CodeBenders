@@ -12,11 +12,14 @@ import {
   ArrowUp,
   Bot,
   FilePlus2,
+  History,
   MessageSquarePlus,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserRound,
   WifiOff,
+  X,
 } from "lucide-react";
 import type { AssistantStatus } from "@/lib/services/assistant";
 import type { WorkspaceActionCard, WorkspaceActionOption } from "@/lib/services/assistant-actions";
@@ -25,10 +28,14 @@ import { isWorkspaceActionText } from "@/lib/assistant/workspace-actions";
 import type { AssistantAgent, AssistantRoute } from "@/lib/assistant/router";
 import {
   appendAssistantEntry,
+  clearAllAssistantHistory,
   clearAssistantChat,
+  deleteAssistantChat,
+  ensureActiveAssistantChatId,
   getAssistantChatSnapshot,
   hydrateAssistantChat,
   nextAssistantMessageId,
+  selectAssistantChat,
   setAssistantFailedMessage,
   setAssistantPending,
   updateAssistantMessages,
@@ -110,11 +117,25 @@ function cleanAssistantFormatting(content: string): string {
     .trim();
 }
 
+function formatSessionTime(isoString: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(new Date(isoString));
+  } catch {
+    return "";
+  }
+}
+
 export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStatus }) {
   const router = useRouter();
   const [status, setStatus] = useState(initialStatus);
-  const { messages, pending, failedMessage } = useAssistantChat();
+  const { activeChatId, sessions, messages, pending, failedMessage } = useAssistantChat();
   const [input, setInput] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [consentPending, setConsentPending] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -131,6 +152,7 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
   function appendAssistantMessage(
     content: string,
     options: Pick<ChatMessage, "factsUsed" | "agent" | "tone"> = {},
+    targetChatId?: string | null,
   ) {
     const message: ChatMessage = {
       kind: "chat",
@@ -139,31 +161,39 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
       content,
       ...options,
     };
-    appendAssistantEntry(message);
+    appendAssistantEntry(message, targetChatId);
   }
 
-  function appendInvoiceText(text: string, link?: InvoiceMessage["link"]) {
+  function appendInvoiceText(
+    text: string,
+    link?: InvoiceMessage["link"],
+    targetChatId?: string | null,
+  ) {
     const id = nextAssistantMessageId();
-    appendAssistantEntry({ kind: "invoice", message: { id, text, link } });
+    appendAssistantEntry({ kind: "invoice", message: { id, text, link } }, targetChatId);
   }
 
-  function resolveInvoice(id: string) {
-    updateAssistantMessages((current) =>
-      current.map((entry) =>
-        entry.kind === "invoice" && entry.message.id === id
-          ? { ...entry, message: { ...entry.message, resolved: true } }
-          : entry,
-      ),
+  function resolveInvoice(id: string, targetChatId?: string | null) {
+    updateAssistantMessages(
+      (current) =>
+        current.map((entry) =>
+          entry.kind === "invoice" && entry.message.id === id
+            ? { ...entry, message: { ...entry.message, resolved: true } }
+            : entry,
+        ),
+      targetChatId,
     );
   }
 
-  function resolveAction(id: string) {
-    updateAssistantMessages((current) =>
-      current.map((entry) =>
-        entry.kind === "action" && entry.message.id === id
-          ? { ...entry, message: { ...entry.message, resolved: true } }
-          : entry,
-      ),
+  function resolveAction(id: string, targetChatId?: string | null) {
+    updateAssistantMessages(
+      (current) =>
+        current.map((entry) =>
+          entry.kind === "action" && entry.message.id === id
+            ? { ...entry, message: { ...entry.message, resolved: true } }
+            : entry,
+        ),
+      targetChatId,
     );
   }
 
@@ -206,19 +236,25 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     appendInvoiceText("Cancelled. Nothing was saved.");
   }
 
-  async function confirmWorkspaceAction(message: WorkspaceActionMessage) {
+  async function confirmWorkspaceAction(
+    message: WorkspaceActionMessage,
+    targetChatId?: string | null,
+  ) {
     if (!message.card) return;
+    const chatId = targetChatId ?? getAssistantChatSnapshot().activeChatId;
     setAssistantPending(true);
-    setAssistantFailedMessage(null);
+    setAssistantFailedMessage(null, chatId);
     try {
       const result = await confirmWorkspaceActionRequest(message.card);
-      resolveAction(message.id);
-      appendInvoiceText(result.message, result.link);
+      resolveAction(message.id, chatId);
+      appendInvoiceText(result.message, result.link, chatId);
       router.refresh();
     } catch (error) {
-      appendAssistantMessage(error instanceof Error ? error.message : FALLBACK_ERROR, {
-        tone: "error",
-      });
+      appendAssistantMessage(
+        error instanceof Error ? error.message : FALLBACK_ERROR,
+        { tone: "error" },
+        chatId,
+      );
     } finally {
       setAssistantPending(false);
     }
@@ -227,17 +263,19 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
   async function handlePendingActionReply(
     message: WorkspaceActionMessage,
     text: string,
+    targetChatId: string,
   ): Promise<boolean> {
     const reply = parsePendingInvoiceReply(text);
     if (reply.kind === "cancel") {
-      cancelWorkspaceAction(message);
+      resolveAction(message.id, targetChatId);
+      appendInvoiceText("Cancelled. Nothing was saved.", undefined, targetChatId);
       return true;
     }
     if (reply.kind === "confirm") {
       if (!message.card) {
-        appendInvoiceText("Choose one of the options above before I save.");
+        appendInvoiceText("Choose one of the options above before I save.", undefined, targetChatId);
       } else {
-        await confirmWorkspaceAction(message);
+        await confirmWorkspaceAction(message, targetChatId);
       }
       return true;
     }
@@ -323,9 +361,13 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     }
   }
 
-  function getHistory() {
-    return getAssistantChatSnapshot()
-      .messages.filter(
+  function getHistory(targetChatId?: string | null) {
+    const snap = getAssistantChatSnapshot();
+    const target = targetChatId
+      ? snap.sessions.find((session) => session.id === targetChatId)?.messages ?? snap.messages
+      : snap.messages;
+    return target
+      .filter(
         (entry): entry is ChatMessage =>
           entry.kind === "chat" && entry.tone !== "error",
       )
@@ -336,11 +378,11 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
       }));
   }
 
-  async function askQuestion(text: string) {
+  async function askQuestion(text: string, targetChatId: string) {
     const response = await fetch("/api/assistant/query", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: text, history: getHistory() }),
+      body: JSON.stringify({ message: text, history: getHistory(targetChatId) }),
     });
     let json: ApiResponse<QueryResult> | null = null;
     try {
@@ -356,10 +398,14 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
             : `I could not answer right now (HTTP ${response.status}). Please try again.`),
       );
     }
-    appendAssistantMessage(json.data.answer, {
-      factsUsed: json.data.factsUsed,
-      agent: json.data.agent,
-    });
+    appendAssistantMessage(
+      json.data.answer,
+      {
+        factsUsed: json.data.factsUsed,
+        agent: json.data.agent,
+      },
+      targetChatId,
+    );
   }
 
   async function selectAgent(text: string): Promise<AssistantRoute> {
@@ -379,10 +425,14 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     const text = textValue.trim();
     if (getAssistantChatSnapshot().pending || !text) return;
 
+    const targetChatId = ensureActiveAssistantChatId();
+
     if (text.length > 1000) {
-      appendAssistantMessage("Keep your message to 1,000 characters or fewer.", {
-        tone: "error",
-      });
+      appendAssistantMessage(
+        "Keep your message to 1,000 characters or fewer.",
+        { tone: "error" },
+        targetChatId,
+      );
       return;
     }
 
@@ -393,10 +443,10 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         role: "user",
         content: text,
       };
-      appendAssistantEntry(userMessage);
+      appendAssistantEntry(userMessage, targetChatId);
     }
     setInput("");
-    setAssistantFailedMessage(null);
+    setAssistantFailedMessage(null, targetChatId);
     setAssistantPending(true);
 
     try {
@@ -406,28 +456,31 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
       }
 
       const activeAction = findActiveAction();
-      if (activeAction && (await handlePendingActionReply(activeAction, text))) {
+      if (activeAction && (await handlePendingActionReply(activeAction, text, targetChatId))) {
         return;
       }
 
       const localReply = localConversationReply(text);
       if (localReply) {
-        appendAssistantMessage(localReply);
+        appendAssistantMessage(localReply, {}, targetChatId);
         return;
       }
 
       if (isWorkspaceActionText(text)) {
         const prepared = await prepareWorkspaceActionRequest(text);
         if (prepared.status === "error") {
-          appendAssistantMessage(prepared.message, { tone: "error" });
+          appendAssistantMessage(prepared.message, { tone: "error" }, targetChatId);
         } else {
-          if (activeInvoice) resolveInvoice(activeInvoice.id);
-          if (activeAction) resolveAction(activeAction.id);
+          if (activeInvoice) resolveInvoice(activeInvoice.id, targetChatId);
+          if (activeAction) resolveAction(activeAction.id, targetChatId);
           const replyId = nextAssistantMessageId();
-          appendAssistantEntry({
-            kind: "action",
-            message: workspaceActionReply(replyId, prepared),
-          });
+          appendAssistantEntry(
+            {
+              kind: "action",
+              message: workspaceActionReply(replyId, prepared),
+            },
+            targetChatId,
+          );
         }
         return;
       }
@@ -436,47 +489,69 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
       if (route.agent === "invoice") {
         const prepared = await prepareInvoiceCommand(text);
         if (isInvoiceCommand(prepared)) {
-          if (activeInvoice) resolveInvoice(activeInvoice.id);
-          if (activeAction) resolveAction(activeAction.id);
+          if (activeInvoice) resolveInvoice(activeInvoice.id, targetChatId);
+          if (activeAction) resolveAction(activeAction.id, targetChatId);
           const replyId = nextAssistantMessageId();
-          appendAssistantEntry({ kind: "invoice", message: invoiceReply(replyId, prepared) });
+          appendAssistantEntry(
+            { kind: "invoice", message: invoiceReply(replyId, prepared) },
+            targetChatId,
+          );
         } else {
-          appendAssistantMessage(prepared.message, { agent: "invoice", tone: "error" });
+          appendAssistantMessage(
+            prepared.message,
+            { agent: "invoice", tone: "error" },
+            targetChatId,
+          );
         }
         return;
       }
 
       if (activeInvoice) {
-        resolveInvoice(activeInvoice.id);
-        appendInvoiceText("Closed the unfinished invoice proposal. Nothing was saved.");
+        resolveInvoice(activeInvoice.id, targetChatId);
+        appendInvoiceText(
+          "Closed the unfinished invoice proposal. Nothing was saved.",
+          undefined,
+          targetChatId,
+        );
       }
       if (activeAction) {
-        resolveAction(activeAction.id);
-        appendInvoiceText("Closed the unfinished action. Nothing was saved.");
+        resolveAction(activeAction.id, targetChatId);
+        appendInvoiceText(
+          "Closed the unfinished action. Nothing was saved.",
+          undefined,
+          targetChatId,
+        );
       }
 
       if (!status.available) {
-        appendAssistantMessage(assistantUnavailableMessage(status), { tone: "error" });
-        if (status.configured) setAssistantFailedMessage(text);
+        appendAssistantMessage(
+          assistantUnavailableMessage(status),
+          { tone: "error" },
+          targetChatId,
+        );
+        if (status.configured) setAssistantFailedMessage(text, targetChatId);
         return;
       }
 
       if (text.length < 3) {
-        appendAssistantMessage("Please ask a question using at least 3 characters.", {
-          tone: "error",
-        });
+        appendAssistantMessage(
+          "Please ask a question using at least 3 characters.",
+          { tone: "error" },
+          targetChatId,
+        );
         return;
       }
 
-      await askQuestion(text);
+      await askQuestion(text, targetChatId);
     } catch (error) {
       appendAssistantMessage(
         error instanceof Error
           ? error.message
           : "I could not reach the assistant. Check your connection and try again.",
         { tone: "error" },
+        targetChatId,
       );
-      setAssistantFailedMessage(text);
+      setAssistantFailedMessage(text, targetChatId);
     } finally {
       setAssistantPending(false);
     }
@@ -521,6 +596,16 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
     clearAssistantChat();
     setStatusError(null);
     setInput("");
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  function openSavedConversation(chatId: string) {
+    if (pending) return;
+    selectAssistantChat(chatId);
+    setStatusError(null);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setHistoryOpen(false);
+    }
     requestAnimationFrame(() => inputRef.current?.focus());
   }
 
@@ -644,6 +729,26 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
           )}
           <button
             type="button"
+            onClick={() => setHistoryOpen((open) => !open)}
+            aria-expanded={historyOpen}
+            aria-controls="assistant-history-panel"
+            disabled={pending}
+            className={`inline-flex min-h-10 items-center gap-2 rounded-full border px-3 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 ${
+              historyOpen
+                ? "border-teal-600 bg-teal-50 text-teal-900"
+                : "border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50"
+            }`}
+          >
+            <History className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">History</span>
+            {sessions.length > 0 && (
+              <span className="rounded-full bg-slate-200/80 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-slate-700">
+                {sessions.length}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
             onClick={startNewConversation}
             disabled={pending}
             className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -697,6 +802,93 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         </div>
       )}
 
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        {historyOpen && (
+          <aside
+            id="assistant-history-panel"
+            aria-label="Chat history"
+            className="absolute inset-0 z-20 flex flex-col border-r border-slate-200 bg-white lg:static lg:w-72 lg:shrink-0"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-slate-900">Chat history</h2>
+              </div>
+              <div className="flex items-center gap-1">
+                {sessions.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => clearAllAssistantHistory()}
+                    className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 hover:text-red-700 disabled:opacity-50"
+                  >
+                    Clear all
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Close history"
+                  onClick={() => setHistoryOpen(false)}
+                  className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 lg:hidden"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-2">
+              {sessions.length === 0 ? (
+                <p className="px-3 py-6 text-center text-xs leading-5 text-slate-500">
+                  No saved conversations yet. Send a message and it will stay saved here so you can
+                  continue anytime.
+                </p>
+              ) : (
+                <ul className="space-y-1">
+                  {sessions.map((session) => {
+                    const isActive = session.id === activeChatId;
+                    return (
+                      <li
+                        key={session.id}
+                        className={`group flex items-start gap-1 rounded-xl border p-1 transition ${
+                          isActive
+                            ? "border-teal-200 bg-teal-50/70"
+                            : "border-transparent hover:border-slate-200 hover:bg-slate-50"
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={pending}
+                          onClick={() => openSavedConversation(session.id)}
+                          className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-left focus:outline-none focus:ring-2 focus:ring-teal-700 disabled:opacity-50"
+                        >
+                          <p className="truncate text-xs font-semibold text-slate-900">
+                            {session.title}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-slate-500">
+                            {session.messages.length}{" "}
+                            {session.messages.length === 1 ? "message" : "messages"}
+                            {session.updatedAt ? ` · ${formatSessionTime(session.updatedAt)}` : ""}
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Delete chat ${session.title}`}
+                          disabled={pending}
+                          onClick={() => deleteAssistantChat(session.id)}
+                          className="mt-1 rounded-lg p-1.5 text-slate-400 transition hover:bg-red-50 hover:text-red-700 focus:outline-none focus:ring-2 focus:ring-red-700 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </aside>
+        )}
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         role="log"
         aria-live="polite"
@@ -731,6 +923,40 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
                 </button>
               ))}
             </div>
+            {sessions.length > 0 && (
+              <div className="mt-6 w-full text-left">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Continue a previous chat
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryOpen(true)}
+                    className="text-xs font-semibold text-teal-800 hover:underline"
+                  >
+                    View all ({sessions.length})
+                  </button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {sessions.slice(0, 3).map((session) => (
+                    <button
+                      key={session.id}
+                      type="button"
+                      onClick={() => openSavedConversation(session.id)}
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left shadow-sm transition hover:border-teal-300 hover:bg-teal-50/40 focus:outline-none focus:ring-2 focus:ring-teal-700"
+                    >
+                      <p className="truncate text-xs font-semibold text-slate-900">
+                        {session.title}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {session.messages.length}{" "}
+                        {session.messages.length === 1 ? "message" : "messages"}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -900,6 +1126,8 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
             Enter to send · Shift+Enter for a new line · Records change only after confirmation
           </p>
         </form>
+      </div>
+        </div>
       </div>
     </section>
   );

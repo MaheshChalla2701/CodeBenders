@@ -69,32 +69,91 @@ function isLocalOrigin(origin: string): boolean {
   }
 }
 
+function normalizeOrigin(rawValue: string): string | null {
+  const trimmed = rawValue.trim().replace(/^(['"])(.*)\1$/, "$2").trim();
+  if (!trimmed) return null;
+
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)
+    ? trimmed
+    : /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(trimmed)
+      ? `http://${trimmed}`
+      : `https://${trimmed}`;
+
+  try {
+    return new URL(withScheme).origin;
+  } catch {
+    return null;
+  }
+}
+
 function isConfiguredOrigin(origin: string): boolean {
-  const allowedOrigins = (process.env.APP_ORIGINS ?? process.env.APP_ORIGIN ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
+  const rawEntries = [
+    ...(process.env.APP_ORIGINS ?? "").split(","),
+    ...(process.env.APP_ORIGIN ?? "").split(","),
+    process.env.VERCEL_URL ?? "",
+    process.env.VERCEL_BRANCH_URL ?? "",
+    process.env.VERCEL_PROJECT_PRODUCTION_URL ?? "",
+  ];
+  const allowedOrigins = rawEntries
+    .map(normalizeOrigin)
+    .filter((value): value is string => value !== null);
 
   try {
     const requestOrigin = new URL(origin).origin;
-    return allowedOrigins.some((value) => {
-      try {
-        return new URL(value).origin === requestOrigin;
-      } catch {
-        return false;
-      }
-    });
+    return allowedOrigins.includes(requestOrigin);
+  } catch {
+    return false;
+  }
+}
+
+function firstHeaderValue(request: Request, name: string): string | null {
+  const raw = request.headers.get(name);
+  if (!raw) return null;
+  const first = raw.split(",")[0]?.trim();
+  return first || null;
+}
+
+function isSameHostOrigin(request: Request, origin: string): boolean {
+  const secFetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (secFetchSite === "cross-site") return false;
+
+  const requestHost =
+    firstHeaderValue(request, "x-forwarded-host") ??
+    firstHeaderValue(request, "host");
+  if (!requestHost || /[\s/@\\]/.test(requestHost)) return false;
+
+  const forwardedProto = firstHeaderValue(request, "x-forwarded-proto");
+  let requestProtocol: string;
+  if (forwardedProto) {
+    requestProtocol = forwardedProto.replace(/:$/, "").toLowerCase();
+    if (requestProtocol !== "http" && requestProtocol !== "https") return false;
+  } else {
+    try {
+      requestProtocol = new URL(request.url).protocol.replace(/:$/, "");
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    const requestOrigin = new URL(`${requestProtocol}://${requestHost}`).origin;
+    return new URL(origin).origin === requestOrigin;
   } catch {
     return false;
   }
 }
 
 /**
- * True when the request carries an Origin header outside localhost or the configured app origins.
+ * True when the request carries an Origin header outside localhost, same-host, or configured app origins.
  */
 export function isForbiddenOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
-  return origin !== null && !isLocalOrigin(origin) && !isConfiguredOrigin(origin);
+  return (
+    origin !== null &&
+    !isLocalOrigin(origin) &&
+    !isSameHostOrigin(request, origin) &&
+    !isConfiguredOrigin(origin)
+  );
 }
 
 export function forbiddenResponse(): NextResponse {

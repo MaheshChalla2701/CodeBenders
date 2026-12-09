@@ -37,6 +37,55 @@ describe("API request safety", () => {
     ).toBe(true);
   });
 
+  it("normalizes quoted or bare configured origins and Vercel system URLs", () => {
+    vi.stubEnv("APP_ORIGIN", '"code-benders.vercel.app"');
+    vi.stubEnv("VERCEL_URL", "code-benders-git-main-maahiiiii.vercel.app");
+
+    expect(
+      isForbiddenOrigin(new Request("https://code-benders.vercel.app/api/test", {
+        headers: { origin: "https://code-benders.vercel.app" },
+      })),
+    ).toBe(false);
+    expect(
+      isForbiddenOrigin(new Request("https://code-benders-git-main-maahiiiii.vercel.app/api/test", {
+        headers: { origin: "https://code-benders-git-main-maahiiiii.vercel.app" },
+      })),
+    ).toBe(false);
+  });
+
+  it("accepts same-host Vercel proxy origins and rejects mismatched or cross-site origins", () => {
+    expect(
+      isForbiddenOrigin(new Request("https://code-benders-preview.vercel.app/api/test", {
+        headers: {
+          origin: "https://code-benders-preview.vercel.app",
+          "x-forwarded-host": "code-benders-preview.vercel.app",
+          "x-forwarded-proto": "https",
+          "sec-fetch-site": "same-origin",
+        },
+      })),
+    ).toBe(false);
+    expect(
+      isForbiddenOrigin(new Request("https://code-benders-preview.vercel.app/api/test", {
+        headers: {
+          origin: "https://attacker.example",
+          "x-forwarded-host": "code-benders-preview.vercel.app",
+          "x-forwarded-proto": "https",
+          "sec-fetch-site": "cross-site",
+        },
+      })),
+    ).toBe(true);
+    expect(
+      isForbiddenOrigin(new Request("https://code-benders-preview.vercel.app/api/test", {
+        headers: {
+          origin: "https://code-benders-preview.vercel.app",
+          "x-forwarded-host": "code-benders-preview.vercel.app",
+          "x-forwarded-proto": "https",
+          "sec-fetch-site": "cross-site",
+        },
+      })),
+    ).toBe(true);
+  });
+
   it("rejects oversized JSON before parsing", async () => {
     const result = await readJsonBody(
       new Request("http://127.0.0.1:3000/api/test", {

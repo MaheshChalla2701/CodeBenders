@@ -540,13 +540,15 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
         <p role="alert" className="mx-2 mt-2 text-xs font-medium text-red-700">{statusError}</p>
       )}
 
-      {status.configured && !status.consented && (
+      {status.configured && (
         <div className="mx-4 mt-3 rounded-xl border border-teal-100 bg-teal-50 px-4 py-3 sm:mx-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex min-w-0 items-start gap-3">
               <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" aria-hidden="true" />
               <div>
-                <p className="text-sm font-semibold text-teal-950">Enable online financial Q&amp;A?</p>
+                <p className="text-sm font-semibold text-teal-950">
+                  {status.consented ? "Online financial Q&A is on" : "Online financial Q&A is off"}
+                </p>
                 <p className="mt-0.5 max-w-3xl text-xs leading-5 text-teal-800">
                   Online answers send your question, recent chat, and relevant financial facts to
                   Groq. Those facts can include customer names and invoice numbers; the full
@@ -554,14 +556,16 @@ export function AssistantPanel({ initialStatus }: { initialStatus: AssistantStat
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              disabled={consentPending}
-              onClick={() => void updateConsent(true)}
-              className="min-h-10 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2 disabled:opacity-60"
-            >
-              {consentPending ? "Enabling…" : "Enable online AI"}
-            </button>
+            {!status.consented && (
+              <button
+                type="button"
+                disabled={consentPending}
+                onClick={() => void updateConsent(true)}
+                className="min-h-10 rounded-lg bg-teal-700 px-4 text-sm font-semibold text-white transition hover:bg-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2 disabled:opacity-60"
+              >
+                {consentPending ? "Enabling…" : "Turn on online AI"}
+              </button>
+            )}
           </div>
           {statusError && <p role="alert" className="mt-2 text-xs text-red-700">{statusError}</p>}
         </div>

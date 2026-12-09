@@ -10,7 +10,7 @@ CREATE TABLE "BusinessProfile" (
     "openingCashPaise" INTEGER NOT NULL,
     "openingCashDate" TEXT NOT NULL,
     "paymentInstructions" TEXT,
-    "aiConsentAt" DATETIME,
+    "aiConsentAt" DATETIME DEFAULT CURRENT_TIMESTAMP,
     "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" DATETIME NOT NULL
 );

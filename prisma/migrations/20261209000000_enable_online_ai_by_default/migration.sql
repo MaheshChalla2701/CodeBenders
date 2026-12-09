@@ -1,0 +1,5 @@
+ALTER TABLE "BusinessProfile" ALTER COLUMN "aiConsentAt" SET DEFAULT CURRENT_TIMESTAMP;
+
+UPDATE "BusinessProfile"
+SET "aiConsentAt" = CURRENT_TIMESTAMP
+WHERE "aiConsentAt" IS NULL;

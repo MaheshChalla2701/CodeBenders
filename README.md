@@ -10,7 +10,7 @@ CashPilot AI is an invoice, cash, and receivables app for a small graphic design
 - Dashboard showing who owes money and since when: `/dashboard`
 - 30/60/90-day cash forecast and payment-delay simulator: `/forecast`
 - Action Center alerts: `/dashboard`
-- Optional AI assistant through Groq, enabled only with explicit consent
+- Online AI assistant through Groq when configured, enabled by default and switchable off in chat
 
 ## Local development
 
@@ -24,7 +24,7 @@ Requirements: Node.js 22.13 or later and a PostgreSQL database. A Neon developme
 
 2. Copy `.env.example` to `.env` and set `DATABASE_URL` to the direct PostgreSQL connection string and `DATABASE_URL_POOLED` to the provider's pooled connection string. Add `GROQ_API_KEY` only if you want to enable the optional AI assistant.
 
-   `APP_ORIGIN` should be the exact site origin (for example, `http://localhost:3000` locally or `https://code-benders.vercel.app` in Vercel). For multiple trusted origins, use a comma-separated `APP_ORIGINS` value.
+   `APP_ORIGIN` should be the exact site origin (for example, `http://localhost:3000` locally or `https://code-benders.vercel.app` in Vercel). For multiple trusted origins, use a comma-separated `APP_ORIGINS` value. When Groq is configured, online AI starts enabled; users can turn it off in the assistant.
 
 3. Apply the committed migrations:
 

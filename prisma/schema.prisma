@@ -19,7 +19,7 @@ model BusinessProfile {
   openingCashPaise    Int
   openingCashDate     String
   paymentInstructions String?
-  aiConsentAt         DateTime?
+  aiConsentAt         DateTime? @default(now())
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 }

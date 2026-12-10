@@ -379,7 +379,7 @@ html.theme-transition footer {
 .theme-sweep-star {
   filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.85));
   animation-name: theme-sweep-star-ltr;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-timing-function: linear;
   animation-fill-mode: both;
 }
 
@@ -423,7 +423,6 @@ html.theme-transition footer {
     opacity: var(--sweep-opacity, 0.9);
   }
   50% {
-    transform: translate3d(50vw, 0, 0) rotate(120deg) scale(1);
     opacity: var(--sweep-opacity, 0.95);
   }
   85% {
@@ -455,6 +454,11 @@ html.theme-transition footer {
 /* ================================
    Dark Theme Surface Overrides
    ================================ */
+html[data-theme="dark"],
+html.dark {
+  color-scheme: dark;
+}
+
 html[data-theme="dark"] body,
 html.dark body {
   background: #0b1220;
